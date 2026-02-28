@@ -8,14 +8,28 @@ const ZONES = {
   center: 0,         // 中路
   backhand: -0.38,   // 反手位
 }
+type ZoneName = keyof typeof ZONES
 
 const TABLE_WIDTH = 1.7
 const TABLE_DEPTH = 2.5
 const HALF_WIDTH = TABLE_WIDTH / 2
 const HALF_DEPTH = TABLE_DEPTH / 2
 
-// 对侧台面落点 Z（弹起位置）
-const TARGET_Z = -0.78
+// 球路类型：定义常见的乒乓球线路
+const ROUTES: { from: ZoneName; to: ZoneName }[] = [
+  // 直线球
+  { from: 'forehand', to: 'forehand' },
+  { from: 'center', to: 'center' },
+  { from: 'backhand', to: 'backhand' },
+  // 斜线球（大角度）
+  { from: 'forehand', to: 'backhand' },
+  { from: 'backhand', to: 'forehand' },
+  // 半斜线
+  { from: 'forehand', to: 'center' },
+  { from: 'center', to: 'forehand' },
+  { from: 'backhand', to: 'center' },
+  { from: 'center', to: 'backhand' },
+]
 
 function pickSpin(forced?: SpinType): SpinType {
   if (forced) return forced
@@ -23,94 +37,125 @@ function pickSpin(forced?: SpinType): SpinType {
   return spins[Math.floor(Math.random() * spins.length)]
 }
 
-function pickNearLanding() {
+// 生成落在我方半台的 Z 坐标（确保在台内）
+function pickNearZ(): number {
   const r = Math.random()
-  let z
-  if (r < 0.35) {
-    // 短球
-    z = 0.25 + Math.random() * 0.25
-  } else if (r < 0.7) {
+  let z: number
+  if (r < 0.30) {
+    // 短球（近网）
+    z = 0.15 + Math.random() * 0.25
+  } else if (r < 0.65) {
     // 中台
-    z = 0.55 + Math.random() * 0.3
+    z = 0.45 + Math.random() * 0.30
   } else {
-    // 长台
-    z = 0.9 + Math.random() * 0.28
+    // 长台（近端线）
+    z = 0.80 + Math.random() * 0.30
   }
-  return { z: Math.min(HALF_DEPTH - 0.08, z) }
+  return Math.min(HALF_DEPTH - 0.10, Math.max(0.10, z))
 }
 
 function clampX(x: number) {
   return Math.max(-HALF_WIDTH + 0.08, Math.min(HALF_WIDTH - 0.08, x))
 }
 
-// ─────────────────────────────────────────────
-// 模式一：单点固定（热身）
-// ─────────────────────────────────────────────
-export class SinglePointMode {
-  private zone: 'forehand' | 'center' | 'backhand' = 'center'
+// 给坐标加一点随机抖动，模拟自然变化
+function jitter(base: number, range: number): number {
+  return base + (Math.random() - 0.5) * range
+}
 
-  setZone(z: 'forehand' | 'center' | 'backhand') {
-    this.zone = z
-  }
+// 从球路列表中随机选一条（可排除上一条，避免重复）
+function pickRoute(exclude?: { from: ZoneName; to: ZoneName }): { from: ZoneName; to: ZoneName } {
+  const options = exclude
+    ? ROUTES.filter(r => r.from !== exclude.from || r.to !== exclude.to)
+    : ROUTES
+  return options[Math.floor(Math.random() * options.length)]
+}
 
-  next(_index: number): BallConfig {
-    const near = pickNearLanding()
-    return {
-      targetX: clampX(ZONES[this.zone]),
-      targetZ: TARGET_Z,
-      nearX: clampX(ZONES[this.zone] + (Math.random() - 0.5) * 0.18),
-      nearZ: near.z,
-      spin: pickSpin('topspin'),
-      speed: 1.0,
-    }
+// ─── 生成一个确保合理的 BallConfig ─────────────
+function makeBallConfig(
+  fromX: number,
+  toX: number,
+  spin: SpinType,
+  speed: number,
+): BallConfig {
+  const nearZ = pickNearZ()
+  // targetZ: 对侧台面位置（z < 0），用于确定起点
+  const targetZ = -(0.5 + Math.random() * 0.5)
+  return {
+    targetX: clampX(fromX),
+    targetZ,
+    nearX: clampX(toX),
+    nearZ,
+    spin,
+    speed,
   }
 }
 
 // ─────────────────────────────────────────────
-// 模式二：三点移动
+// 模式一：单点固定（热身）
+// ─────────────────────────────────────────────
+export class SinglePointMode {
+  private zone: ZoneName = 'center'
+
+  setZone(z: ZoneName) {
+    this.zone = z
+  }
+
+  next(_index: number): BallConfig {
+    // 固定落到指定区域，起点有随机变化（直线和小角度斜线）
+    const toX = jitter(ZONES[this.zone], 0.12)
+    // 起点在对面随机偏一点，产生微小斜线
+    const fromX = jitter(ZONES[this.zone], 0.25)
+    return makeBallConfig(fromX, toX, pickSpin('topspin'), 1.0)
+  }
+}
+
+// ─────────────────────────────────────────────
+// 模式二：三点移动（含丰富斜线）
 // ─────────────────────────────────────────────
 export class ThreePointMode {
-  private lastX: number | null = null
-  private ratio = { forehand: 1, center: 1, backhand: 1 }  // 比例权重
+  private lastRoute: { from: ZoneName; to: ZoneName } | null = null
+  private ratio = { forehand: 1, center: 1, backhand: 1 }
 
   setRatio(f: number, c: number, b: number) {
     this.ratio = { forehand: f, center: c, backhand: b }
   }
 
   next(_index: number): BallConfig {
-    const x = this.pickX()
-    const near = pickNearLanding()
-    return {
-      targetX: clampX(x),
-      targetZ: TARGET_Z + (Math.random() - 0.5) * 0.2,
-      nearX: clampX(x + (Math.random() - 0.5) * 0.24),
-      nearZ: near.z,
-      spin: pickSpin(),
-      speed: 1.0,
-    }
+    // 按权重选落点区域
+    const toZone = this.pickWeightedZone()
+    // 起点区域随机（产生斜线和直线的变化）
+    const fromZones: ZoneName[] = ['forehand', 'center', 'backhand']
+    const fromZone = fromZones[Math.floor(Math.random() * fromZones.length)]
+
+    const route = { from: fromZone, to: toZone }
+    this.lastRoute = route
+
+    const fromX = jitter(ZONES[fromZone], 0.15)
+    const toX = jitter(ZONES[toZone], 0.15)
+    return makeBallConfig(fromX, toX, pickSpin(), 1.0)
   }
 
-  private pickX(): number {
-    // 不允许连续两次同侧
-    const options: Array<keyof typeof ZONES> = []
-    const pool: Array<keyof typeof ZONES> = []
-
-    const zoneKeys = ['forehand', 'center', 'backhand'] as const
+  private pickWeightedZone(): ZoneName {
+    const pool: ZoneName[] = []
+    const zoneKeys: ZoneName[] = ['forehand', 'center', 'backhand']
     zoneKeys.forEach(k => {
       for (let i = 0; i < this.ratio[k]; i++) pool.push(k)
     })
 
-    for (const zone of pool) {
-      const x = ZONES[zone]
-      // 若上一次同侧，排除该侧
-      if (this.lastX !== null && this.lastX === x) continue
-      options.push(zone)
+    // 避免连续两次同一落点
+    let chosen: ZoneName
+    if (this.lastRoute) {
+      const filtered = pool.filter(z => z !== this.lastRoute!.to)
+      if (filtered.length > 0) {
+        chosen = filtered[Math.floor(Math.random() * filtered.length)]
+      } else {
+        chosen = pool[Math.floor(Math.random() * pool.length)]
+      }
+    } else {
+      chosen = pool[Math.floor(Math.random() * pool.length)]
     }
-
-    const chosen = options.length > 0 ? options[Math.floor(Math.random() * options.length)] : pool[0]
-    const x = ZONES[chosen]
-    this.lastX = x
-    return x
+    return chosen
   }
 }
 
@@ -141,15 +186,13 @@ export class SpeedRampMode {
       this.currentBPM = Math.min(this.maxBPM, this.currentBPM + this.step)
     }
 
-    const zones = [ZONES.forehand, ZONES.center, ZONES.backhand]
-    const near = pickNearLanding()
+    const route = pickRoute()
+    const fromX = jitter(ZONES[route.from], 0.12)
+    const toX = jitter(ZONES[route.to], 0.12)
+    const speed = Math.min(1.5, this.currentBPM / this.baseBPM)
+
     return {
-      targetX: clampX(zones[Math.floor(Math.random() * zones.length)]),
-      targetZ: TARGET_Z + (Math.random() - 0.5) * 0.15,
-      nearX: clampX((Math.random() - 0.5) * 0.35),
-      nearZ: near.z,
-      spin: pickSpin(),
-      speed: this.currentBPM / this.baseBPM,
+      ...makeBallConfig(fromX, toX, pickSpin(), speed),
       newBPM: this.currentBPM,
     }
   }
@@ -162,26 +205,25 @@ export class SpeedRampMode {
 // ─────────────────────────────────────────────
 export class SuddenSwitchMode {
   private sameCount = 0
-  private lastX = [ZONES.forehand, ZONES.center, ZONES.backhand][Math.floor(Math.random() * 3)]
-  private switchThreshold = 3  // 连续 N 次后变线
+  private lastTo: ZoneName = 'center'
+  private switchThreshold = 3
 
   next(_index: number): BallConfig {
-    let x: number
+    let toZone: ZoneName
 
     if (this.sameCount >= this.switchThreshold) {
-      // 强制换侧
-      const others = Object.values(ZONES).filter(v => v !== this.lastX)
-      x = others[Math.floor(Math.random() * others.length)]
+      // 强制换侧：选一个不同的区域
+      const others: ZoneName[] = (['forehand', 'center', 'backhand'] as ZoneName[]).filter(z => z !== this.lastTo)
+      toZone = others[Math.floor(Math.random() * others.length)]
       this.sameCount = 0
     } else {
-      // 有 70% 概率继续同侧，30% 随机
       if (Math.random() < 0.7) {
-        x = this.lastX
+        toZone = this.lastTo
         this.sameCount++
       } else {
-        const all = Object.values(ZONES)
-        x = all[Math.floor(Math.random() * all.length)]
-        if (x === this.lastX) {
+        const all: ZoneName[] = ['forehand', 'center', 'backhand']
+        toZone = all[Math.floor(Math.random() * all.length)]
+        if (toZone === this.lastTo) {
           this.sameCount++
         } else {
           this.sameCount = 0
@@ -189,15 +231,14 @@ export class SuddenSwitchMode {
       }
     }
 
-    this.lastX = x
-    const near = pickNearLanding()
-    return {
-      targetX: clampX(x),
-      targetZ: TARGET_Z + (Math.random() - 0.5) * 0.18,
-      nearX: clampX(x + (Math.random() - 0.5) * 0.24),
-      nearZ: near.z,
-      spin: pickSpin(),
-      speed: 1.05,
-    }
+    this.lastTo = toZone
+
+    // 起点随机，产生斜线变化
+    const fromZones: ZoneName[] = ['forehand', 'center', 'backhand']
+    const fromZone = fromZones[Math.floor(Math.random() * fromZones.length)]
+    const fromX = jitter(ZONES[fromZone], 0.15)
+    const toX = jitter(ZONES[toZone], 0.15)
+
+    return makeBallConfig(fromX, toX, pickSpin(), 1.05)
   }
 }

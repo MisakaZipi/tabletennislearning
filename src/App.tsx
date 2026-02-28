@@ -66,9 +66,9 @@ export default function App() {
   const [threePointRatio, setThreePointRatio] = useState({ forehand: 1, center: 1, backhand: 1 })
   const [rhythmPattern, setRhythmPattern] = useState<'steady' | 'swing' | 'triplet'>('steady')
   const [shotModel, setShotModel] = useState<'serve' | 'return'>('return')
-  const [arcHeight, setArcHeight] = useState(0.26)
-  const [nearArcHeight, setNearArcHeight] = useState(0.18)
-  const [startBehind, setStartBehind] = useState(0.35)
+  const [arcHeight, setArcHeight] = useState(0.06)
+  const [nearArcHeight, setNearArcHeight] = useState(0.04)
+  const [startBehind, setStartBehind] = useState(0.40)
 
   const modesRef = useRef({
     single: new SinglePointMode(),
@@ -162,7 +162,7 @@ export default function App() {
 
   const handleStart = useCallback(() => {
     const s = stateRef.current
-    if (!s.sound) return
+    if (!s.sound || !s.ball) return
 
     s.sound.init()
     s.sound.resume()
@@ -174,6 +174,10 @@ export default function App() {
       triplet: [0.67, 0.67, 0.67],
     }
     const rhythm = new RhythmEngine(ctx, bpmRef.current, patternMap[rhythmPattern])
+
+    s.ball.onBallDead = () => {
+      rhythm.ballDidDie()
+    }
 
     rhythm.setOnHit(({ scheduledTime, index }) => {
       const currentMode = modeRef.current
@@ -225,6 +229,9 @@ export default function App() {
     stateRef.current.rhythm?.stop()
     stateRef.current.rhythm = null
     stateRef.current.ball?.clear()
+    if (stateRef.current.ball) {
+      stateRef.current.ball.onBallDead = undefined
+    }
     setRunning(false)
   }, [])
 

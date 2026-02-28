@@ -121,43 +121,43 @@ export const ControlPanel: React.FC<Props> = ({
 
       {/* 轨迹参数 */}
       <div style={styles.section}>
-        <div style={styles.label}>对侧弧高</div>
+        <div style={styles.label}>弧线高度（来球）</div>
         <input
           type="range"
-          min={0.18}
-          max={0.36}
+          min={0}
+          max={0.30}
           step={0.01}
           value={arcHeight}
           onChange={e => onArcHeightChange(Number(e.target.value))}
           style={styles.slider}
         />
-        <div style={styles.hintSmall}>{arcHeight.toFixed(2)} m</div>
+        <div style={styles.hintSmall}>{arcHeight === 0 ? '贴网' : arcHeight <= 0.05 ? '低平' : arcHeight <= 0.12 ? '中弧线' : '高弧线'} · 过网 +{(arcHeight * 100).toFixed(0)}cm</div>
       </div>
       <div style={styles.section}>
-        <div style={styles.label}>近端弧高</div>
+        <div style={styles.label}>弧线高度（发球）</div>
         <input
           type="range"
-          min={0.12}
-          max={0.26}
+          min={0}
+          max={0.25}
           step={0.01}
           value={nearArcHeight}
           onChange={e => onNearArcHeightChange(Number(e.target.value))}
           style={styles.slider}
         />
-        <div style={styles.hintSmall}>{nearArcHeight.toFixed(2)} m</div>
+        <div style={styles.hintSmall}>{nearArcHeight === 0 ? '贴网' : nearArcHeight <= 0.05 ? '低平' : nearArcHeight <= 0.10 ? '中弧线' : '高弧线'} · 过网 +{(nearArcHeight * 100).toFixed(0)}cm</div>
       </div>
       <div style={styles.section}>
-        <div style={styles.label}>起球距端线</div>
+        <div style={styles.label}>起球位置</div>
         <input
           type="range"
           min={0.2}
-          max={0.7}
-          step={0.01}
+          max={1.0}
+          step={0.05}
           value={startBehind}
           onChange={e => onStartBehindChange(Number(e.target.value))}
           style={styles.slider}
         />
-        <div style={styles.hintSmall}>{startBehind.toFixed(2)} m</div>
+        <div style={styles.hintSmall}>距端线 {startBehind.toFixed(2)} m</div>
       </div>
 
       {/* 模式选择 */}

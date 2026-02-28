@@ -15,8 +15,9 @@ export class RhythmEngine {
   private currentIndex: number = 0
   private nextHitTime: number = 0
   private running: boolean = false
-  private scheduleAheadTime = 0.1  // 提前 100ms 调度
+  private scheduleAheadTime = 0.1 // 提前 100ms 调度
   private lookahead: number | null = null
+  private isBallInPlay: boolean = false
 
   private onHit?: (event: HitEvent) => void
 
@@ -43,27 +44,36 @@ export class RhythmEngine {
     if (this.running) return
     this.running = true
     this.currentIndex = 0
-    this.nextHitTime = this.ctx.currentTime + 0.3  // 300ms 后开始
+    this.isBallInPlay = false
+    this.nextHitTime = this.ctx.currentTime + 0.3 // 300ms 后开始
     this.schedule()
   }
 
   stop() {
     this.running = false
+    this.isBallInPlay = false
     if (this.lookahead !== null) {
       clearTimeout(this.lookahead)
       this.lookahead = null
     }
   }
 
+  public ballDidDie() {
+    this.isBallInPlay = false
+  }
+
   private schedule() {
     if (!this.running) return
 
     while (this.nextHitTime < this.ctx.currentTime + this.scheduleAheadTime) {
-      const event: HitEvent = {
-        scheduledTime: this.nextHitTime,
-        index: this.currentIndex,
+      if (!this.isBallInPlay) {
+        const event: HitEvent = {
+          scheduledTime: this.nextHitTime,
+          index: this.currentIndex,
+        }
+        this.onHit?.(event)
+        this.isBallInPlay = true
       }
-      this.onHit?.(event)
 
       const interval = (60 / this.bpm) * this.pattern[this.currentIndex % this.pattern.length]
       this.nextHitTime += interval
